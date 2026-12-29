@@ -1,0 +1,11 @@
+.DS_Store
+/node_modules/
+/dist/
+/docs/
+/coverage/
+/*.tgz
+/.cache/
+/.scratch/
+/tests/.generated/
+**/.macos-gen/
+/examples/*/*/generated/

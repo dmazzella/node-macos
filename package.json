@@ -1,0 +1,100 @@
+{
+  "name": "@node-ctypes/macos",
+  "version": "0.1.0",
+  "description": "Typed macOS (C, CoreFoundation, Objective-C & AppKit) projections and MacOSX.sdk TypeScript code generator for Node.js powered by node-ctypes",
+  "author": "Damiano Mazzella",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dmazzella/node-macos.git"
+  },
+  "homepage": "https://github.com/dmazzella/node-macos#readme",
+  "bugs": {
+    "url": "https://github.com/dmazzella/node-macos/issues"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "node-macos": "./dist/cli/index.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./objc": {
+      "types": "./dist/objc/index.d.ts",
+      "import": "./dist/objc/index.js",
+      "default": "./dist/objc/index.js"
+    },
+    "./cf": {
+      "types": "./dist/cf/index.d.ts",
+      "import": "./dist/cf/index.js",
+      "default": "./dist/cf/index.js"
+    },
+    "./c": {
+      "types": "./dist/c/index.d.ts",
+      "import": "./dist/c/index.js",
+      "default": "./dist/c/index.js"
+    },
+    "./sdk": {
+      "types": "./dist/sdk/index.d.ts",
+      "import": "./dist/sdk/index.js",
+      "default": "./dist/sdk/index.js"
+    },
+    "./codegen": {
+      "types": "./dist/codegen/index.d.ts",
+      "import": "./dist/codegen/index.js",
+      "default": "./dist/codegen/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "files": [
+    "dist",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "keywords": [
+    "macos",
+    "objc",
+    "objective-c",
+    "cocoa",
+    "appkit",
+    "corefoundation",
+    "vision",
+    "touch-id",
+    "ffi",
+    "projection",
+    "codegen",
+    "node-ctypes"
+  ],
+  "scripts": {
+    "clean": "node scripts/clean.ts",
+    "typecheck": "tsc -p tsconfig.json && npm run test:types",
+    "build": "npm run clean && tsc -p tsconfig.build.json && node scripts/postbuild.ts",
+    "test:types": "tsc -p tests/tsconfig.json && tsc -p tests/types/tsconfig.json",
+    "test": "npm run build && npm run test:types && node --test --test-concurrency=1 \"tests/checks/*.test.ts\" \"tests/src/*.test.ts\"",
+    "test:mirror": "npm run build && node -e \"const { spawnSync } = require('node:child_process'); const r = spawnSync(process.execPath, ['--test', '--test-concurrency=1', 'tests/checks/*.test.ts', 'tests/src/*.test.ts'], { stdio: 'inherit', env: { ...process.env, NODE_CTYPES_NO_EXTERNAL_BUFFERS: '1' } }); process.exit(r.status ?? 1);\"",
+    "test:unit": "npm run build && node --test \"tests/checks/*.test.ts\"",
+    "docs": "typedoc",
+    "docs:serve": "typedoc && npx serve docs",
+    "examples:gen": "node scripts/generate-examples.ts",
+    "prepack": "npm run build",
+    "prepublishOnly": "npm test"
+  },
+  "dependencies": {
+    "node-ctypes": "^2.20.2"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typedoc": "^0.28.20",
+    "typescript": "~6.0.3"
+  }
+}
