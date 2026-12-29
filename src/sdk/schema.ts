@@ -1,5 +1,5 @@
 /** Current SDK metadata schema + AST extractor version (auto-invalidates stale disk caches). */
-export const MACOS_EXTRACTOR_VERSION = 4;
+export const MACOS_EXTRACTOR_VERSION = 5;
 
 /** Target macOS CPU architecture (`arm64` Apple Silicon or `x64` Intel). */
 export type MacOSArch = "arm64" | "x64";

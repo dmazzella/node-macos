@@ -830,6 +830,56 @@ function extractFunctionReturnTypeString(sig: string): string {
   return "void";
 }
 
+function stripModuleMapCommentsAndCppBlocks(raw: string): string {
+  // 1. Remove `/* ... */` block comments and `// ...` line comments.
+  const withoutComments = raw
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/\/\/[^\n]*/g, "");
+
+  // 2. Excise nested `{ ... }` module blocks declaring `requires cplusplus` or `requires !objc`.
+  let src = withoutComments;
+  for (let pass = 0; pass < 4; pass++) {
+    let changed = false;
+    let i = 0;
+    let out = "";
+    while (i < src.length) {
+      const modIdx = src.indexOf("module ", i);
+      if (modIdx === -1) {
+        out += src.slice(i);
+        break;
+      }
+      const braceOpen = src.indexOf("{", modIdx);
+      if (braceOpen === -1) {
+        out += src.slice(i);
+        break;
+      }
+      let depth = 1;
+      let j = braceOpen + 1;
+      while (j < src.length && depth > 0) {
+        if (src[j] === "{") depth++;
+        else if (src[j] === "}") depth--;
+        j++;
+      }
+      const blockBody = src.slice(braceOpen + 1, j - 1);
+      // Only strip leaf/direct module blocks whose own `requires` line demands C++ or non-ObjC.
+      const bodyWithoutSubmodules = blockBody.replace(/\b(?:explicit\s+)?module\s+[^\s{]+\s*\{[\s\S]*?\}/g, "");
+      if (/\brequires\b[^\n]*(?:\bcplusplus\b|!\s*objc\b)/.test(bodyWithoutSubmodules)) {
+        // Also drop optional leading `explicit ` prefix before `module `.
+        const pre = src.slice(i, modIdx).replace(/\bexplicit\s+$/, "");
+        out += pre;
+        i = j;
+        changed = true;
+      } else {
+        out += src.slice(i, braceOpen + 1);
+        i = braceOpen + 1;
+      }
+    }
+    src = out;
+    if (!changed) break;
+  }
+  return src;
+}
+
 function buildFrameworkTranslationUnit(frameworkDir: string, framework: string): string | null {
   const headersDir = join(frameworkDir, "Headers");
   if (!existsSync(headersDir)) return null;
@@ -842,19 +892,20 @@ function buildFrameworkTranslationUnit(frameworkDir: string, framework: string):
   const moduleMapPath = join(frameworkDir, "Modules", "module.modulemap");
   if (existsSync(moduleMapPath)) {
     try {
-      const mm = readFileSync(moduleMapPath, "utf8");
+      const mm = stripModuleMapCommentsAndCppBlocks(readFileSync(moduleMapPath, "utf8"));
       const umbrellaMatch = /\bumbrella\s+header\s+"([^"]+)"/.exec(mm);
       if (umbrellaMatch && existsSync(join(headersDir, umbrellaMatch[1]))) {
         return `#import <${framework}/${umbrellaMatch[1]}>\n`;
       }
       const explicitHeaders: string[] = [];
+      const seen = new Set<string>();
       const headerRe = /^\s*header\s+"([^"]+)"/gm;
       let m: RegExpExecArray | null;
       while ((m = headerRe.exec(mm)) !== null) {
-        if (!mm.slice(Math.max(0, m.index - 20), m.index).includes("private")) {
-          if (existsSync(join(headersDir, m[1]))) {
-            explicitHeaders.push(`#import <${framework}/${m[1]}>`);
-          }
+        const rel = m[1];
+        if (!seen.has(rel) && existsSync(join(headersDir, rel))) {
+          seen.add(rel);
+          explicitHeaders.push(`#import <${framework}/${rel}>`);
         }
       }
       if (explicitHeaders.length > 0) {
@@ -1135,12 +1186,37 @@ export function extractFrameworkFromSdk(options: ExtractFrameworkOptions): MacOS
 
   const clangAstArgs = [...baseClangFlags, "-Xclang", "-ast-dump=json", "-fsyntax-only", "-"];
 
-  const rawAstJson = execFileSync(clangBin, clangAstArgs, {
-    input: translationUnit,
-    encoding: "utf8",
-    maxBuffer: 256 * 1024 * 1024,
-    stdio: ["pipe", "pipe", "pipe"],
-  });
+  let activeTu = translationUnit;
+  let rawAstJson = "";
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try {
+      rawAstJson = execFileSync(clangBin, clangAstArgs, {
+        input: activeTu,
+        encoding: "utf8",
+        maxBuffer: 256 * 1024 * 1024,
+        stdio: ["pipe", "pipe", "pipe"],
+      });
+      break;
+    } catch (err) {
+      // Some multi-header frameworks (e.g. `IOKit` on older macOS SDKs) ship C++-only kernel driver headers
+      // inside `Headers/` (`class OSArray;`, `#include <IOKit/IOService.h>`). Prune failing `<stdin>:LINE:` imports and retry.
+      const stderr = String((err as { stderr?: unknown })?.stderr ?? "");
+      const tuLines = activeTu.split("\n").filter((l) => l.trim().length > 0);
+      if (tuLines.length <= 1 || attempt === 3) {
+        throw err;
+      }
+      const badLines = new Set<number>();
+      const stdinLineRe = /<stdin>:(\d+):/g;
+      let match: RegExpExecArray | null;
+      while ((match = stdinLineRe.exec(stderr)) !== null) {
+        badLines.add(Number(match[1]));
+      }
+      if (badLines.size === 0 || badLines.size >= tuLines.length) {
+        throw err;
+      }
+      activeTu = `${tuLines.filter((_, idx) => !badLines.has(idx + 1)).join("\n")}\n`;
+    }
+  }
 
   const ast = JSON.parse(rawAstJson) as ClangNode;
   const topNodes: ClangNode[] = [];
@@ -1701,7 +1777,7 @@ export function extractFrameworkFromSdk(options: ExtractFrameworkOptions): MacOS
   const evaluatedMacros = evaluateFrameworkHeaderMacros(fwDir, enumValueScope, {
     clangBin,
     clangArgs: [...baseClangFlags, "-dM", "-E", "-"],
-    translationUnitSource: translationUnit,
+    translationUnitSource: activeTu,
   });
   for (const [mName, mVal] of evaluatedMacros) {
     if (constantsByName.has(mName) || enumsByName.has(mName) || functionsByName.has(mName) || structsByName.has(mName)) {
