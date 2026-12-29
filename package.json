@@ -16,7 +16,7 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "bin": {
-    "node-macos": "./dist/cli/index.js"
+    "node-macos": "dist/cli/index.js"
   },
   "exports": {
     ".": {
